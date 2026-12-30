@@ -227,13 +227,13 @@ sequenceDiagram
 
 ## 7. 分阶段开发实施计划（Milestone）
 
-### Phase 1：AI 订阅核心 MVP 闭环（预计优先完成）
-- [ ] 升级 `packages/db/prisma/schema.prisma` 为 AI 订阅模型并写入演示数据（AI 会员月卡/年卡、加密测试卡密池）
-- [ ] 实现加密工具（AES-256-GCM）与 `packages/shared` 共享 Schema
-- [ ] 实现用户注册/登录/登出（`/api/auth/*` + 登录注册页）
-- [ ] 实现商品与订阅套餐展示页（支持选择月付/季付/年付周期与实时库存显示）
-- [ ] 实现创建订单 + 开发期模拟支付 + **自动发卡（`FOR UPDATE SKIP LOCKED`）与订阅顺延开通**
-- [ ] 实现买家“我的订单与权益中心”（查看订阅到期日、安全解密复制卡密）
+### Phase 1：AI 订阅核心 MVP 闭环（已完成）
+- [x] 升级 `packages/db/prisma/schema.prisma` 为 AI 订阅模型并写入演示数据（AI 会员月卡/年卡、加密测试卡密池）
+- [x] 实现加密工具（AES-256-GCM）与 `packages/shared` 共享 Schema
+- [x] 实现用户注册/登录/登出（`/api/auth/*` + 登录注册页）
+- [x] 实现商品与订阅套餐展示页（支持选择月付/季付/年付周期与实时库存显示）
+- [x] 实现创建订单 + 开发期模拟支付 + **自动发卡（`FOR UPDATE SKIP LOCKED`）与订阅顺延开通**
+- [x] 实现买家“我的订单与权益中心”（查看订阅到期日、安全解密复制卡密）
 
 ### Phase 2：商家管理后台（`/admin` 完整可用）
 - [ ] 为 `/admin` 页面与 `/api/admin/*` 接入严格管理员鉴权拦截

@@ -1,9 +1,15 @@
 import Link from "next/link";
-import { ArrowRight, Package, AlertTriangle } from "lucide-react";
-import { formatPrice } from "@shop/shared";
+import { ArrowRight, Sparkles, KeyRound, Zap, ShieldCheck, AlertTriangle } from "lucide-react";
+import { DELIVERY_TYPE_LABELS, formatPrice } from "@shop/shared";
 import { createServerApiClient } from "@/lib/api-client";
 
 export const dynamic = "force-dynamic";
+
+const DELIVERY_BADGE_STYLES: Record<string, string> = {
+  AUTO_KEY: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  SUBSCRIPTION: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  MANUAL_FULFILLMENT: "bg-amber-50 text-amber-700 border-amber-200",
+};
 
 export default async function HomePage({
   searchParams,
@@ -20,7 +26,14 @@ export default async function HomePage({
     slug: string;
     subtitle: string | null;
     category: { name: string } | null;
-    skus: Array<{ priceCents: number; compareAtCents: number | null; stock: number }>;
+    plans: Array<{
+      id: string;
+      title: string;
+      deliveryType: "AUTO_KEY" | "SUBSCRIPTION" | "MANUAL_FULFILLMENT";
+      priceCents: number;
+      compareAtCents: number | null;
+      availableKeyCount: number | null;
+    }>;
   }> = [];
   let apiUnavailable = false;
 
@@ -46,30 +59,48 @@ export default async function HomePage({
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <section className="mb-10 rounded-2xl bg-gradient-to-br from-neutral-900 via-neutral-800 to-amber-950 p-8 text-white sm:p-12">
-        <span className="inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-amber-200">
-          前后端彻底分离 · Next.js 前端 (:3000) × Hono 独立后端 (:4000)
+      <section className="mb-10 rounded-2xl bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-8 text-white sm:p-12">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-indigo-200">
+          <Zap className="h-3.5 w-3.5" />
+          自营 AI 订阅与数字权益商城 · 付款自动交付
         </span>
         <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
-          精选好物，直达日常
+          一站式获取旗舰 AI 会员与 API 额度
         </h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-neutral-300 sm:text-base">
-          前端零数据库依赖，全部通过强类型 Hono RPC 接口访问独立交易后端；支持独立部署、CDN 加速、Redis 限流与水平扩容。
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">
+          支持周期订阅即时开通（续费自动顺延天数）、AES-256-GCM 加密卡密池秒发、以及正规个人账号代充履约。
         </p>
+
         <div className="mt-6 flex flex-wrap gap-3">
           <a
             href="#catalog"
-            className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-neutral-900 transition hover:bg-neutral-100"
+            className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 transition hover:bg-slate-100"
           >
-            浏览商品
+            选购 AI 套餐
             <ArrowRight className="h-4 w-4" />
           </a>
           <Link
-            href="/admin"
+            href="/account"
             className="inline-flex items-center gap-2 rounded-lg border border-white/20 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/10"
           >
-            进入管理后台
+            <KeyRound className="h-4 w-4" />
+            查看我的权益与卡密
           </Link>
+        </div>
+
+        <div className="mt-8 grid gap-3 border-t border-white/10 pt-6 text-xs text-slate-300 sm:grid-cols-3">
+          <div className="flex items-center gap-2">
+            <Zap className="h-4 w-4 text-emerald-400" />
+            <span>付款秒发卡密，事务防并发重复发放</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-indigo-400" />
+            <span>周期订阅自动续费顺延，绝不吞剩余天数</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-amber-400" />
+            <span>卡密全量加密落库，查看记录全程审计</span>
+          </div>
         </div>
       </section>
 
@@ -82,7 +113,7 @@ export default async function HomePage({
 
       <section id="catalog">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-xl font-semibold text-neutral-900">商品目录</h2>
+          <h2 className="text-xl font-semibold text-neutral-900">精选 AI 订阅服务</h2>
           <div className="flex flex-wrap gap-2">
             <Link
               href="/"
@@ -92,7 +123,7 @@ export default async function HomePage({
                   : "border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100"
               }`}
             >
-              全部
+              全部服务
             </Link>
             {categories.map((cat) => (
               <Link
@@ -112,13 +143,20 @@ export default async function HomePage({
 
         {products.length === 0 ? (
           <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-12 text-center text-sm text-neutral-500">
-            暂无上架商品。
+            暂无上架 AI 订阅产品。
           </div>
         ) : (
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {products.map((product) => {
-              const lowestSku = product.skus[0];
-              const totalStock = product.skus.reduce((sum, sku) => sum + sku.stock, 0);
+              const lowestPlan = product.plans[0];
+              const deliveryType = lowestPlan?.deliveryType;
+              const badgeStyle = deliveryType
+                ? DELIVERY_BADGE_STYLES[deliveryType]
+                : "bg-neutral-100 text-neutral-600 border-neutral-200";
+              const totalAutoKeys = product.plans.reduce(
+                (sum, pl) => sum + (pl.availableKeyCount ?? 0),
+                0
+              );
 
               return (
                 <Link
@@ -126,31 +164,42 @@ export default async function HomePage({
                   href={`/products/${product.slug}`}
                   className="group flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white transition hover:-translate-y-0.5 hover:shadow-md"
                 >
-                  <div className="flex aspect-[4/3] items-center justify-center bg-gradient-to-br from-amber-50 to-neutral-100 text-amber-800/40">
-                    <Package className="h-12 w-12 transition group-hover:scale-105" />
+                  <div className="relative flex aspect-[4/3] items-center justify-center bg-gradient-to-br from-indigo-50 via-slate-50 to-purple-50 text-indigo-600/40">
+                    <Sparkles className="h-12 w-12 transition group-hover:scale-105 group-hover:text-indigo-600/70" />
+                    {deliveryType && (
+                      <span
+                        className={`absolute left-3 top-3 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badgeStyle}`}
+                      >
+                        {DELIVERY_TYPE_LABELS[deliveryType]}
+                      </span>
+                    )}
                   </div>
+
                   <div className="flex flex-1 flex-col p-4">
-                    <span className="text-xs font-medium text-amber-700">
-                      {product.category?.name ?? "精选"}
+                    <span className="text-xs font-medium text-indigo-600">
+                      {product.category?.name ?? "AI 订阅"}
                     </span>
-                    <h3 className="mt-1 line-clamp-1 text-base font-semibold text-neutral-900 group-hover:text-amber-800">
+                    <h3 className="mt-1 line-clamp-1 text-base font-semibold text-neutral-900 group-hover:text-indigo-700">
                       {product.title}
                     </h3>
                     {product.subtitle && (
-                      <p className="mt-1 line-clamp-2 text-xs text-neutral-500">{product.subtitle}</p>
+                      <p className="mt-1 line-clamp-2 text-xs text-neutral-500">
+                        {product.subtitle}
+                      </p>
                     )}
+
                     <div className="mt-auto flex items-baseline justify-between pt-4">
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-lg font-bold text-neutral-900">
-                          {lowestSku ? formatPrice(lowestSku.priceCents) : "待定价"}
+                          {lowestPlan ? formatPrice(lowestPlan.priceCents) : "待定价"}
                         </span>
-                        {lowestSku?.compareAtCents && (
-                          <span className="text-xs text-neutral-400 line-through">
-                            {formatPrice(lowestSku.compareAtCents)}
-                          </span>
-                        )}
+                        <span className="text-[11px] text-neutral-400">起</span>
                       </div>
-                      <span className="text-xs text-neutral-400">库存 {totalStock}</span>
+                      <span className="text-xs text-neutral-400">
+                        {deliveryType === "AUTO_KEY"
+                          ? `余卡 ${totalAutoKeys}`
+                          : `${product.plans.length} 个套餐`}
+                      </span>
                     </div>
                   </div>
                 </Link>

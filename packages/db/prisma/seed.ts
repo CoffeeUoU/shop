@@ -1,89 +1,260 @@
-import { PrismaClient, ProductStatus, Role } from "@prisma/client";
+import {
+  BillingCycle,
+  DeliveryType,
+  PrismaClient,
+  ProductStatus,
+  Role,
+} from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { encryptSecret, fingerprintKey } from "../src/crypto";
 
 const prisma = new PrismaClient();
 
 async function main() {
-  const adminEmail = "admin@shop.local";
-  const adminPasswordHash = await bcrypt.hash("Admin123456!", 10);
+  const masterSecret =
+    process.env.KEY_ENCRYPTION_SECRET ||
+    "dev-local-aes256-gcm-master-key-1a2b3c4d5e6f7a8b9c0d";
+
+  // 1. Seed admin & demo customer accounts
+  const [adminPasswordHash, demoPasswordHash] = await Promise.all([
+    bcrypt.hash("Admin123456!", 10),
+    bcrypt.hash("Demo123456!", 10),
+  ]);
 
   await prisma.user.upsert({
-    where: { email: adminEmail },
+    where: { email: "admin@shop.local" },
     update: {},
     create: {
-      email: adminEmail,
+      email: "admin@shop.local",
       passwordHash: adminPasswordHash,
       name: "系统管理员",
       role: Role.ADMIN,
     },
   });
 
+  await prisma.user.upsert({
+    where: { email: "demo@shop.local" },
+    update: {},
+    create: {
+      email: "demo@shop.local",
+      passwordHash: demoPasswordHash,
+      name: "体验用户",
+      role: Role.CUSTOMER,
+    },
+  });
+
+  // 2. Seed AI categories
   const categories = [
-    { name: "精品咖啡豆", slug: "coffee-beans", description: "单一产区与经典拼配烘焙豆", sortOrder: 1 },
-    { name: "手冲器具", slug: "brewing-gear", description: "滤杯、手冲壶与电子秤", sortOrder: 2 },
-    { name: "随行杯具", slug: "drinkware", description: "保温随行杯与双层玻璃杯", sortOrder: 3 },
+    {
+      name: "AI 对话会员",
+      slug: "ai-chat",
+      description: "旗舰级多模态对话与编程助手订阅",
+      sortOrder: 1,
+    },
+    {
+      name: "AI 绘画与视频",
+      slug: "ai-creative",
+      description: "图像生成、设计出图与视频创作会员",
+      sortOrder: 2,
+    },
+    {
+      name: "API 额度包",
+      slug: "api-credits",
+      description: "开发者高并发通用大模型 API 密钥与 Token 额度",
+      sortOrder: 3,
+    },
   ];
 
   const categoryMap = new Map<string, string>();
   for (const cat of categories) {
     const record = await prisma.category.upsert({
       where: { slug: cat.slug },
-      update: { name: cat.name, description: cat.description, sortOrder: cat.sortOrder },
+      update: {
+        name: cat.name,
+        description: cat.description,
+        sortOrder: cat.sortOrder,
+      },
       create: cat,
     });
     categoryMap.set(cat.slug, record.id);
   }
 
-  const demoProducts = [
+  // 3. Seed 4 AI subscription products covering all 3 fulfillment modes
+  interface SeedPlanDef {
+    planCode: string;
+    title: string;
+    billingCycle: BillingCycle;
+    durationDays?: number | null;
+    deliveryType: DeliveryType;
+    priceCents: number;
+    compareAtCents?: number | null;
+    quotaAmount?: number | null;
+    maxPerUser?: number | null;
+    requiresAccountInput?: boolean;
+    sortOrder: number;
+    seedKeyPrefix?: string;
+    seedKeyCount?: number;
+  }
+
+  interface SeedProductDef {
+    title: string;
+    slug: string;
+    subtitle: string;
+    description: string;
+    status: ProductStatus;
+    sortOrder: number;
+    categorySlug: string;
+    plans: SeedPlanDef[];
+  }
+
+  const demoProducts: SeedProductDef[] = [
     {
-      title: "埃塞俄比亚 耶加雪菲 水洗",
-      slug: "ethiopia-yirgacheffe-washed",
-      subtitle: "茉莉花香 · 柠檬柑橘 · 蜂蜜甜感",
-      description: "产自高海拔 2000m 产区，浅中度烘焙，适合手冲与冷萃，酸质明亮干净。",
+      title: "Nebula AI Pro 旗舰对话订阅",
+      slug: "nebula-ai-pro",
+      subtitle: "极速推理 · 代码助手 · 128K 长上下文 · 付款即时开通",
+      description:
+        "支持多模态文档解析、深度推理与全栈代码生成。下单付款后系统自动为您开通或顺延订阅有效期，续费绝不吞剩余天数。",
       status: ProductStatus.ACTIVE,
-      categorySlug: "coffee-beans",
-      skus: [
-        { skuCode: "BEAN-YRG-250", title: "250g 整豆", attributes: { weight: "250g", grind: "整豆" }, priceCents: 8800, compareAtCents: 10800, stock: 60 },
-        { skuCode: "BEAN-YRG-500", title: "500g 整豆", attributes: { weight: "500g", grind: "整豆" }, priceCents: 15800, compareAtCents: 18800, stock: 35 },
+      sortOrder: 1,
+      categorySlug: "ai-chat",
+      plans: [
+        {
+          planCode: "NEBULA-PRO-1M",
+          title: "月付 Pro（30天）",
+          billingCycle: BillingCycle.MONTHLY,
+          durationDays: 30,
+          deliveryType: DeliveryType.SUBSCRIPTION,
+          priceCents: 14900,
+          compareAtCents: 16800,
+          quotaAmount: 1000,
+          sortOrder: 1,
+        },
+        {
+          planCode: "NEBULA-PRO-3M",
+          title: "季付 Pro（90天 · 省¥48）",
+          billingCycle: BillingCycle.QUARTERLY,
+          durationDays: 90,
+          deliveryType: DeliveryType.SUBSCRIPTION,
+          priceCents: 39900,
+          compareAtCents: 44700,
+          quotaAmount: 3500,
+          sortOrder: 2,
+        },
+        {
+          planCode: "NEBULA-PRO-1Y",
+          title: "年付 Pro（365天 · 享8折）",
+          billingCycle: BillingCycle.YEARLY,
+          durationDays: 365,
+          deliveryType: DeliveryType.SUBSCRIPTION,
+          priceCents: 139900,
+          compareAtCents: 178800,
+          quotaAmount: 15000,
+          sortOrder: 3,
+        },
       ],
     },
     {
-      title: "意式经典 榛果黑巧拼配",
-      slug: "classic-espresso-blend",
-      subtitle: "烘焙榛果 · 黑巧克力 · 焦糖余韵",
-      description: "中深度烘焙，油脂绵密醇厚，美式与拿铁皆宜。",
+      title: "PixelForge AI 绘画创作兑换卡",
+      slug: "pixelforge-creative-card",
+      subtitle: "4K 商业出图 · 视频生成 · 付款秒发加密兑换码",
+      description:
+        "下单支付成功后系统自动从 AES-256-GCM 加密卡密池中原子分配唯一兑换码，支持在「我的权益」随时解密复制。",
       status: ProductStatus.ACTIVE,
-      categorySlug: "coffee-beans",
-      skus: [
-        { skuCode: "BEAN-ESP-250", title: "250g 意式豆", attributes: { weight: "250g" }, priceCents: 6800, compareAtCents: 7900, stock: 80 },
-        { skuCode: "BEAN-ESP-1000", title: "1kg 商业装", attributes: { weight: "1kg" }, priceCents: 21800, compareAtCents: 25800, stock: 25 },
+      sortOrder: 2,
+      categorySlug: "ai-creative",
+      plans: [
+        {
+          planCode: "PIXEL-CARD-1M",
+          title: "月卡兑换码（30天）",
+          billingCycle: BillingCycle.MONTHLY,
+          durationDays: 30,
+          deliveryType: DeliveryType.AUTO_KEY,
+          priceCents: 6900,
+          compareAtCents: 8900,
+          maxPerUser: 5,
+          sortOrder: 1,
+          seedKeyPrefix: "PXF-1M-DEMO",
+          seedKeyCount: 10,
+        },
+        {
+          planCode: "PIXEL-CARD-1Y",
+          title: "年卡兑换码（365天）",
+          billingCycle: BillingCycle.YEARLY,
+          durationDays: 365,
+          deliveryType: DeliveryType.AUTO_KEY,
+          priceCents: 59900,
+          compareAtCents: 82800,
+          maxPerUser: 3,
+          sortOrder: 2,
+          seedKeyPrefix: "PXF-1Y-DEMO",
+          seedKeyCount: 5,
+        },
       ],
     },
     {
-      title: "温控细口手冲壶 600ml",
-      slug: "precision-gooseneck-kettle-600ml",
-      subtitle: "±1℃ 精准控温 · 垂直水流鹅颈嘴",
-      description: "304 食品级不锈钢内胆，支持 40℃-100℃ 自由控温与 60 分钟保温。",
+      title: "OmniGateway 通用大模型 API 额度包",
+      slug: "omnigateway-api-credits",
+      subtitle: "兼容 OpenAI 接口格式 · 永不过期 · 付款秒发独立 API Key",
+      description:
+        "面向开发者的统一模型网关额度包，支持主流对话与代码模型调用，付款后立即自动发放专属 API Key。",
       status: ProductStatus.ACTIVE,
-      categorySlug: "brewing-gear",
-      skus: [
-        { skuCode: "GEAR-KTL-BLK", title: "哑光黑 600ml", attributes: { color: "哑光黑", volume: "600ml" }, priceCents: 32900, compareAtCents: 39900, stock: 20 },
-        { skuCode: "GEAR-KTL-WHT", title: "奶油白 600ml", attributes: { color: "奶油白", volume: "600ml" }, priceCents: 32900, compareAtCents: 39900, stock: 18 },
+      sortOrder: 3,
+      categorySlug: "api-credits",
+      plans: [
+        {
+          planCode: "OMNI-API-5M",
+          title: "500 万 Tokens 额度密钥",
+          billingCycle: BillingCycle.ONE_TIME,
+          durationDays: null,
+          deliveryType: DeliveryType.AUTO_KEY,
+          priceCents: 4900,
+          compareAtCents: 6900,
+          quotaAmount: 5000000,
+          sortOrder: 1,
+          seedKeyPrefix: "sk-omni-5m-demo",
+          seedKeyCount: 10,
+        },
+        {
+          planCode: "OMNI-API-30M",
+          title: "3000 万 Tokens 开发者包",
+          billingCycle: BillingCycle.ONE_TIME,
+          durationDays: null,
+          deliveryType: DeliveryType.AUTO_KEY,
+          priceCents: 24900,
+          compareAtCents: 34900,
+          quotaAmount: 30000000,
+          sortOrder: 2,
+          seedKeyPrefix: "sk-omni-30m-demo",
+          seedKeyCount: 5,
+        },
       ],
     },
     {
-      title: "陶瓷内胆真空随行杯 380ml",
-      slug: "ceramic-lined-tumbler-380ml",
-      subtitle: "不串味陶瓷涂层 · 6 小时保温保冷",
-      description: "专为咖啡风味设计的陶瓷内胆，防漏硅胶密封圈，通勤放包安心携带。",
+      title: "海外旗舰 AI 个人账号官方代充",
+      slug: "overseas-ai-official-topup",
+      subtitle: "保留个人历史记录 · 正规渠道直充 · 人工快速履约",
+      description:
+        "下单时请填写您需要升级的个人账号邮箱，付款后生成专属履约工单，客服在 10-30 分钟内完成正规升级并回填官方收据凭证。",
       status: ProductStatus.ACTIVE,
-      categorySlug: "drinkware",
-      skus: [
-        { skuCode: "CUP-CER-GRN", title: "森系绿 380ml", attributes: { color: "森系绿" }, priceCents: 11900, compareAtCents: 14900, stock: 45 },
-        { skuCode: "CUP-CER-OAT", title: "燕麦米 380ml", attributes: { color: "燕麦米" }, priceCents: 11900, compareAtCents: 14900, stock: 52 },
+      sortOrder: 4,
+      categorySlug: "ai-chat",
+      plans: [
+        {
+          planCode: "TOPUP-PRO-1M",
+          title: "个人账号直充 1 个月",
+          billingCycle: BillingCycle.MONTHLY,
+          durationDays: 30,
+          deliveryType: DeliveryType.MANUAL_FULFILLMENT,
+          priceCents: 16800,
+          compareAtCents: 18800,
+          requiresAccountInput: true,
+          sortOrder: 1,
+        },
       ],
     },
   ];
+
+  let seededKeys = 0;
 
   for (const item of demoProducts) {
     const product = await prisma.product.upsert({
@@ -93,6 +264,7 @@ async function main() {
         subtitle: item.subtitle,
         description: item.description,
         status: item.status,
+        sortOrder: item.sortOrder,
         categoryId: categoryMap.get(item.categorySlug),
       },
       create: {
@@ -101,29 +273,69 @@ async function main() {
         subtitle: item.subtitle,
         description: item.description,
         status: item.status,
+        sortOrder: item.sortOrder,
         categoryId: categoryMap.get(item.categorySlug),
       },
     });
 
-    for (const sku of item.skus) {
-      await prisma.productSku.upsert({
-        where: { skuCode: sku.skuCode },
+    for (const planDef of item.plans) {
+      const plan = await prisma.productPlan.upsert({
+        where: { planCode: planDef.planCode },
         update: {
-          title: sku.title,
-          attributes: sku.attributes,
-          priceCents: sku.priceCents,
-          compareAtCents: sku.compareAtCents,
-          stock: sku.stock,
+          title: planDef.title,
+          billingCycle: planDef.billingCycle,
+          durationDays: planDef.durationDays ?? null,
+          deliveryType: planDef.deliveryType,
+          priceCents: planDef.priceCents,
+          compareAtCents: planDef.compareAtCents ?? null,
+          quotaAmount: planDef.quotaAmount ?? null,
+          maxPerUser: "maxPerUser" in planDef ? (planDef.maxPerUser ?? null) : null,
+          requiresAccountInput:
+            "requiresAccountInput" in planDef ? Boolean(planDef.requiresAccountInput) : false,
+          sortOrder: planDef.sortOrder,
         },
         create: {
           productId: product.id,
-          ...sku,
+          planCode: planDef.planCode,
+          title: planDef.title,
+          billingCycle: planDef.billingCycle,
+          durationDays: planDef.durationDays ?? null,
+          deliveryType: planDef.deliveryType,
+          priceCents: planDef.priceCents,
+          compareAtCents: planDef.compareAtCents ?? null,
+          quotaAmount: planDef.quotaAmount ?? null,
+          maxPerUser: "maxPerUser" in planDef ? (planDef.maxPerUser ?? null) : null,
+          requiresAccountInput:
+            "requiresAccountInput" in planDef ? Boolean(planDef.requiresAccountInput) : false,
+          sortOrder: planDef.sortOrder,
         },
       });
+
+      if ("seedKeyPrefix" in planDef && planDef.seedKeyPrefix && planDef.seedKeyCount) {
+        for (let i = 1; i <= planDef.seedKeyCount; i++) {
+          const rawKey = `${planDef.seedKeyPrefix}-${String(i).padStart(4, "0")}`;
+          const fp = fingerprintKey(rawKey);
+          const encrypted = encryptSecret(rawKey, masterSecret);
+          await prisma.inventoryKey.upsert({
+            where: { keyFingerprint: fp },
+            update: {},
+            create: {
+              planId: plan.id,
+              ciphertext: encrypted.ciphertext,
+              iv: encrypted.iv,
+              authTag: encrypted.authTag,
+              keyFingerprint: fp,
+            },
+          });
+          seededKeys++;
+        }
+      }
     }
   }
 
-  console.log("Seed completed: admin@shop.local + 3 categories + 4 demo products");
+  console.log(
+    `AI store seed completed: admin@shop.local + demo@shop.local + 3 categories + 4 AI products + ${seededKeys} encrypted keys`
+  );
 }
 
 main()

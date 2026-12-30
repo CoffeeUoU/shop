@@ -12,17 +12,43 @@ enum Role {
   ADMIN
 }
 
+enum UserStatus {
+  ACTIVE
+  BANNED
+}
+
 enum ProductStatus {
   DRAFT
   ACTIVE
   ARCHIVED
 }
 
+enum BillingCycle {
+  ONE_TIME
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum DeliveryType {
+  AUTO_KEY
+  SUBSCRIPTION
+  MANUAL_FULFILLMENT
+}
+
+enum InventoryKeyStatus {
+  AVAILABLE
+  RESERVED
+  DELIVERED
+  VOID
+}
+
 enum OrderStatus {
   PENDING_PAYMENT
   PAID
-  SHIPPED
-  COMPLETED
+  FULFILLING
+  FULFILLED
+  FAILED
   CANCELLED
   REFUNDED
 }
@@ -41,55 +67,46 @@ enum PaymentStatus {
   REFUNDED
 }
 
-model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  name         String?
-  phone        String?  @unique
-  role         Role     @default(CUSTOMER)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  addresses Address[]
-  carts     Cart[]
-  orders    Order[]
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRING_SOON
+  EXPIRED
+  REVOKED
 }
 
-model Address {
-  id            String   @id @default(cuid())
-  userId        String
-  recipientName String
-  phone         String
-  province      String
-  city          String
-  district      String
-  detail        String
-  postalCode    String?
-  isDefault     Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+enum CouponDiscountType {
+  FIXED_CENTS
+  PERCENTAGE
+}
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  passwordHash String
+  name         String?
+  role         Role       @default(CUSTOMER)
+  status       UserStatus @default(ACTIVE)
+  lastLoginIp  String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 
-  @@index([userId])
+  orders            Order[]
+  subscriptions     Subscription[]
+  deliveryRecords   DeliveryRecord[]
+  couponRedemptions CouponRedemption[]
+  auditLogs         AuditLog[]
 }
 
 model Category {
-  id          String     @id @default(cuid())
+  id          String   @id @default(cuid())
   name        String
-  slug        String     @unique
+  slug        String   @unique
   description String?
-  sortOrder   Int        @default(0)
-  parentId    String?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children Category[] @relation("CategoryTree")
   products Product[]
-
-  @@index([parentId])
 }
 
 model Product {
@@ -98,110 +115,100 @@ model Product {
   slug        String        @unique
   subtitle    String?
   description String?
-  images      String[]      @default([])
+  coverImage  String?
   status      ProductStatus @default(DRAFT)
+  sortOrder   Int           @default(0)
   categoryId  String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  category Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  skus     ProductSku[]
+  category      Category?      @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  plans         ProductPlan[]
+  subscriptions Subscription[]
 
   @@index([categoryId])
   @@index([status])
 }
 
-model ProductSku {
-  id             String   @id @default(cuid())
-  productId      String
-  skuCode        String   @unique
-  title          String
-  attributes     Json     @default("{}")
-  priceCents     Int
-  compareAtCents Int?
-  stock          Int      @default(0)
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+model ProductPlan {
+  id                   String       @id @default(cuid())
+  productId            String
+  planCode             String       @unique
+  title                String
+  billingCycle         BillingCycle @default(MONTHLY)
+  durationDays         Int?
+  deliveryType         DeliveryType @default(AUTO_KEY)
+  priceCents           Int
+  compareAtCents       Int?
+  quotaAmount          Int?
+  maxPerUser           Int?
+  requiresAccountInput Boolean      @default(false)
+  isActive             Boolean      @default(true)
+  sortOrder            Int          @default(0)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
 
-  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  cartItems  CartItem[]
-  orderItems OrderItem[]
+  product       Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  inventoryKeys InventoryKey[]
+  orders        Order[]
+  subscriptions Subscription[]
 
   @@index([productId])
+  @@index([deliveryType])
 }
 
-model Cart {
-  id           String     @id @default(cuid())
-  userId       String?
-  sessionToken String?    @unique
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+model InventoryKey {
+  id             String             @id @default(cuid())
+  planId         String
+  ciphertext     String
+  iv             String
+  authTag        String
+  keyFingerprint String             @unique
+  status         InventoryKeyStatus @default(AVAILABLE)
+  orderId        String?
+  reservedUntil  DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
-  user  User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items CartItem[]
+  plan  ProductPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  order Order?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
-  @@index([userId])
-}
-
-model CartItem {
-  id        String   @id @default(cuid())
-  cartId    String
-  skuId     String
-  quantity  Int      @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  cart Cart       @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  sku  ProductSku @relation(fields: [skuId], references: [id], onDelete: Cascade)
-
-  @@unique([cartId, skuId])
+  @@index([planId, status])
+  @@index([orderId])
 }
 
 model Order {
-  id              String      @id @default(cuid())
-  orderNo         String      @unique
-  userId          String
-  status          OrderStatus @default(PENDING_PAYMENT)
-  subtotalCents   Int
-  shippingCents   Int         @default(0)
-  discountCents   Int         @default(0)
-  totalCents      Int
-  shippingAddress Json
-  remark          String?
-  paidAt          DateTime?
-  shippedAt       DateTime?
-  completedAt     DateTime?
-  cancelledAt     DateTime?
-  expiresAt       DateTime?
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-
-  user     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
-  items    OrderItem[]
-  payments Payment[]
-
-  @@index([userId])
-  @@index([status])
-  @@index([createdAt])
-}
-
-model OrderItem {
-  id             String   @id @default(cuid())
-  orderId        String
-  skuId          String?
-  productTitle   String
-  skuTitle       String
-  skuCode        String
+  id             String      @id @default(cuid())
+  orderNo        String      @unique
+  userId         String
+  planId         String
+  quantity       Int         @default(1)
   unitPriceCents Int
-  quantity       Int
+  discountCents  Int         @default(0)
   totalCents     Int
-  createdAt      DateTime @default(now())
+  planSnapshot   Json
+  buyerInput     Json?
+  status         OrderStatus @default(PENDING_PAYMENT)
+  clientIp       String?
+  userAgent      String?
+  paidAt         DateTime?
+  fulfilledAt    DateTime?
+  expiresAt      DateTime
+  cancelledAt    DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
-  order Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  sku   ProductSku? @relation(fields: [skuId], references: [id], onDelete: SetNull)
+  user              User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  plan              ProductPlan        @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments          Payment[]
+  inventoryKeys     InventoryKey[]
+  deliveryRecords   DeliveryRecord[]
+  couponRedemptions CouponRedemption[]
 
-  @@index([orderId])
+  @@index([userId, createdAt])
+  @@index([status])
+  @@index([expiresAt])
 }
 
 model Payment {
@@ -209,7 +216,7 @@ model Payment {
   orderId       String
   provider      PaymentProvider
   outTradeNo    String          @unique
-  transactionId String?
+  transactionId String?         @unique
   amountCents   Int
   status        PaymentStatus   @default(PENDING)
   rawPayload    Json?
@@ -221,4 +228,94 @@ model Payment {
 
   @@index([orderId])
   @@index([status])
+}
+
+model Subscription {
+  id             String             @id @default(cuid())
+  userId         String
+  productId      String
+  planId         String
+  lastOrderId    String?
+  status         SubscriptionStatus @default(ACTIVE)
+  startedAt      DateTime           @default(now())
+  expiresAt      DateTime
+  remainingQuota Int?
+  autoRenew      Boolean            @default(false)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  plan    ProductPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, productId])
+  @@index([status, expiresAt])
+}
+
+model DeliveryRecord {
+  id                String       @id @default(cuid())
+  orderId           String
+  userId            String
+  deliveryType      DeliveryType
+  payloadCiphertext String
+  iv                String
+  authTag           String
+  note              String?
+  viewCount         Int          @default(0)
+  lastViewedAt      DateTime?
+  createdAt         DateTime     @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([userId])
+}
+
+model Coupon {
+  id             String             @id @default(cuid())
+  code           String             @unique
+  discountType   CouponDiscountType
+  discountValue  Int
+  minOrderCents  Int                @default(0)
+  maxUses        Int?
+  usedCount      Int                @default(0)
+  maxUsesPerUser Int                @default(1)
+  startsAt       DateTime?
+  expiresAt      DateTime?
+  isActive       Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  redemptions CouponRedemption[]
+}
+
+model CouponRedemption {
+  id        String   @id @default(cuid())
+  couponId  String
+  userId    String
+  orderId   String
+  createdAt DateTime @default(now())
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, userId])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String
+  action      String
+  targetType  String
+  targetId    String
+  detail      Json?
+  ip          String?
+  createdAt   DateTime @default(now())
+
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([actorUserId, createdAt])
+  @@index([targetType, targetId])
 }

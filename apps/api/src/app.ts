@@ -4,8 +4,13 @@ import { secureHeaders } from "hono/secure-headers";
 import { env } from "./lib/env";
 import { logger } from "./lib/logger";
 import { rateLimit } from "./middleware/rate-limit";
+import { ServiceError } from "./services/auth.service";
 import { healthRoutes } from "./routes/health";
+import { authRoutes } from "./routes/auth";
 import { productRoutes } from "./routes/products";
+import { orderRoutes } from "./routes/orders";
+import { paymentRoutes } from "./routes/payments";
+import { meRoutes } from "./routes/me";
 import { adminRoutes } from "./routes/admin";
 
 const allowedOrigins = env.CORS_ORIGIN.split(",")
@@ -34,13 +39,20 @@ baseApp.use(
 );
 
 baseApp.onError((err, c) => {
+  if (err instanceof ServiceError) {
+    return c.json({ error: err.message }, err.status);
+  }
   logger.error({ err, path: c.req.path, method: c.req.method }, "Unhandled API error");
-  return c.json({ error: "Internal server error" }, 500);
+  return c.json({ error: "服务器内部错误，请稍后重试" }, 500);
 });
 
 const routes = baseApp
   .route("/api/health", healthRoutes)
+  .route("/api/auth", authRoutes)
   .route("/api/products", productRoutes)
+  .route("/api/orders", orderRoutes)
+  .route("/api/payments", paymentRoutes)
+  .route("/api/me", meRoutes)
   .route("/api/admin", adminRoutes);
 
 export { routes as app };

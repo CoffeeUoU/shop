@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Package } from "lucide-react";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import { createServerApiClient } from "@/lib/api-client";
-import { ProductSkuSelector } from "@/components/product-sku-selector";
+import { PlanCheckoutSelector } from "@/components/plan-checkout-selector";
 
 export const dynamic = "force-dynamic";
 
@@ -28,18 +28,18 @@ export default async function ProductDetailPage({
         className="mb-6 inline-flex items-center gap-1.5 text-sm text-neutral-500 transition hover:text-neutral-900"
       >
         <ArrowLeft className="h-4 w-4" />
-        返回商品目录
+        返回 AI 订阅商城
       </Link>
 
-      <div className="grid gap-8 rounded-2xl border border-neutral-200 bg-white p-6 sm:p-8 md:grid-cols-2">
-        <div className="flex aspect-square items-center justify-center rounded-xl bg-gradient-to-br from-amber-50 to-neutral-100 text-amber-800/40">
-          <Package className="h-24 w-24" />
+      <div className="grid gap-8 rounded-2xl border border-neutral-200 bg-white p-6 sm:p-8 md:grid-cols-5">
+        <div className="flex aspect-square items-center justify-center rounded-xl bg-gradient-to-br from-indigo-50 via-slate-50 to-purple-50 text-indigo-600/40 md:col-span-2">
+          <Sparkles className="h-24 w-24" />
         </div>
 
-        <div className="flex flex-col justify-between space-y-6">
+        <div className="flex flex-col justify-between space-y-6 md:col-span-3">
           <div>
             {product.category && (
-              <span className="text-xs font-medium text-amber-700">{product.category.name}</span>
+              <span className="text-xs font-medium text-indigo-600">{product.category.name}</span>
             )}
             <h1 className="mt-1 text-2xl font-bold text-neutral-900">{product.title}</h1>
             {product.subtitle && (
@@ -50,16 +50,7 @@ export default async function ProductDetailPage({
             )}
           </div>
 
-          <ProductSkuSelector
-            skus={product.skus.map((sku) => ({
-              id: sku.id,
-              skuCode: sku.skuCode,
-              title: sku.title,
-              priceCents: sku.priceCents,
-              compareAtCents: sku.compareAtCents,
-              stock: sku.stock,
-            }))}
-          />
+          <PlanCheckoutSelector productSlug={product.slug} plans={product.plans} />
         </div>
       </div>
     </div>
