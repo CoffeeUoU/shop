@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -10,11 +11,23 @@ import {
   AlertTriangle,
   ShieldAlert,
   Loader2,
+  LayoutDashboard,
+  Package,
+  KeyRound,
+  FileClock,
 } from "lucide-react";
 import { DELIVERY_TYPE_LABELS, formatPrice } from "@shop/shared";
 import { browserApiClient, getBrowserApiBaseUrl } from "@/lib/api-client";
+import { AdminProductsPanel } from "@/components/admin/products-panel";
+import { AdminKeysPanel } from "@/components/admin/keys-panel";
+import { AdminOrdersPanel } from "@/components/admin/orders-panel";
+import { AdminAuditLogsPanel } from "@/components/admin/audit-logs-panel";
+
+type AdminTab = "overview" | "products" | "keys" | "orders" | "audit";
 
 export default function AdminDashboardPage() {
+  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin", "overview"],
     queryFn: async () => {
@@ -69,10 +82,29 @@ export default function AdminDashboardPage() {
     { label: "注册用户", value: data.stats.userCount, icon: Users },
   ];
 
+  const tabs: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard; badge?: number }> =
+    [
+      { id: "overview", label: "数据总览", icon: LayoutDashboard },
+      { id: "products", label: "产品与套餐", icon: Package },
+      {
+        id: "keys",
+        label: "卡密池管理",
+        icon: KeyRound,
+        badge: data.lowStockAlerts.length || undefined,
+      },
+      {
+        id: "orders",
+        label: "订单与工单",
+        icon: ClipboardList,
+        badge: data.stats.pendingManualOrders || undefined,
+      },
+      { id: "audit", label: "审计日志", icon: FileClock },
+    ];
+
   const healthUrl = `${getBrowserApiBaseUrl()}/api/health`;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 space-y-8">
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900">AI 订阅商家管理后台</h1>
@@ -91,77 +123,116 @@ export default function AdminDashboardPage() {
         </a>
       </div>
 
-      {data.lowStockAlerts.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
-            <AlertTriangle className="h-4 w-4 text-amber-600" />
-            低库存卡密预警（可用卡密少于 5 张）
-          </div>
-          <ul className="mt-2 space-y-1 text-xs text-amber-800">
-            {data.lowStockAlerts.map((item) => (
-              <li key={item.planId}>
-                {item.productTitle} - {item.planTitle}（{item.planCode}）：仅剩{" "}
-                <strong>{item.availableKeys}</strong> 张
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map((item) => {
-          const Icon = item.icon;
+      {/* Tab Navigation */}
+      <div className="flex flex-wrap gap-2 border-b border-neutral-200 pb-3">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
           return (
-            <div key={item.label} className="rounded-xl border border-neutral-200 bg-white p-5">
-              <div className="flex items-center justify-between text-neutral-500">
-                <span className="text-xs font-medium">{item.label}</span>
-                <Icon className="h-4 w-4" />
-              </div>
-              <div className="mt-3 text-2xl font-bold text-neutral-900">{item.value}</div>
-            </div>
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                isActive
+                  ? "bg-neutral-900 text-white"
+                  : "border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{tab.label}</span>
+              {tab.badge ? (
+                <span className="ml-1 rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                  {tab.badge}
+                </span>
+              ) : null}
+            </button>
           );
         })}
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
-        <div className="border-b border-neutral-200 px-6 py-4">
-          <h2 className="text-base font-semibold text-neutral-900">AI 产品与卡密池概览</h2>
+      {activeTab === "overview" && (
+        <div className="space-y-6">
+          {data.lowStockAlerts.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+                <AlertTriangle className="h-4 w-4 text-amber-600" />
+                低库存卡密预警（可用卡密少于 5 张）
+              </div>
+              <ul className="mt-2 space-y-1 text-xs text-amber-800">
+                {data.lowStockAlerts.map((item) => (
+                  <li key={item.planId}>
+                    {item.productTitle} - {item.planTitle}（{item.planCode}）：仅剩{" "}
+                    <strong>{item.availableKeys}</strong> 张
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {stats.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div key={item.label} className="rounded-xl border border-neutral-200 bg-white p-5">
+                  <div className="flex items-center justify-between text-neutral-500">
+                    <span className="text-xs font-medium">{item.label}</span>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div className="mt-3 text-2xl font-bold text-neutral-900">{item.value}</div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+            <div className="border-b border-neutral-200 px-6 py-4">
+              <h2 className="text-base font-semibold text-neutral-900">AI 产品与卡密池概览</h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-neutral-50 text-xs text-neutral-500">
+                  <tr>
+                    <th className="px-6 py-3 font-medium">产品名称</th>
+                    <th className="px-6 py-3 font-medium">分类</th>
+                    <th className="px-6 py-3 font-medium">履约模式</th>
+                    <th className="px-6 py-3 font-medium">起售价</th>
+                    <th className="px-6 py-3 font-medium">可用卡密数</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200">
+                  {data.recentProducts.map((product) => (
+                    <tr key={product.id} className="hover:bg-neutral-50">
+                      <td className="px-6 py-4 font-medium text-neutral-900">
+                        <Link href={`/products/${product.slug}`} className="hover:underline">
+                          {product.title}
+                        </Link>
+                      </td>
+                      <td className="px-6 py-4 text-neutral-600">{product.categoryName}</td>
+                      <td className="px-6 py-4 text-xs text-neutral-600">
+                        {product.deliveryTypes
+                          .map(
+                            (t) => DELIVERY_TYPE_LABELS[t as keyof typeof DELIVERY_TYPE_LABELS] ?? t
+                          )
+                          .join(" / ")}
+                      </td>
+                      <td className="px-6 py-4 text-neutral-900">
+                        {product.minPriceCents !== null ? formatPrice(product.minPriceCents) : "-"}
+                      </td>
+                      <td className="px-6 py-4 text-neutral-600">{product.availableKeysTotal}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-neutral-50 text-xs text-neutral-500">
-              <tr>
-                <th className="px-6 py-3 font-medium">产品名称</th>
-                <th className="px-6 py-3 font-medium">分类</th>
-                <th className="px-6 py-3 font-medium">履约模式</th>
-                <th className="px-6 py-3 font-medium">起售价</th>
-                <th className="px-6 py-3 font-medium">可用卡密数</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-200">
-              {data.recentProducts.map((product) => (
-                <tr key={product.id} className="hover:bg-neutral-50">
-                  <td className="px-6 py-4 font-medium text-neutral-900">
-                    <Link href={`/products/${product.slug}`} className="hover:underline">
-                      {product.title}
-                    </Link>
-                  </td>
-                  <td className="px-6 py-4 text-neutral-600">{product.categoryName}</td>
-                  <td className="px-6 py-4 text-xs text-neutral-600">
-                    {product.deliveryTypes
-                      .map((t) => DELIVERY_TYPE_LABELS[t as keyof typeof DELIVERY_TYPE_LABELS] ?? t)
-                      .join(" / ")}
-                  </td>
-                  <td className="px-6 py-4 text-neutral-900">
-                    {product.minPriceCents !== null ? formatPrice(product.minPriceCents) : "-"}
-                  </td>
-                  <td className="px-6 py-4 text-neutral-600">{product.availableKeysTotal}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      )}
+
+      {activeTab === "products" && <AdminProductsPanel />}
+      {activeTab === "keys" && <AdminKeysPanel />}
+      {activeTab === "orders" && <AdminOrdersPanel />}
+      {activeTab === "audit" && <AdminAuditLogsPanel />}
     </div>
   );
 }
